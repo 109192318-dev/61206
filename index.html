@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D 絕地求生：生存模擬</title>
+    <!-- 使用 Tone.js 實現遊戲音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        :root {
+            --primary-color: #f59e0b; /* Amber */
+            --secondary-color: #ef4444; /* Red */
+            --background-color: #1f2937; /* Dark Gray */
+            --canvas-bg: #4b5563; /* Medium Gray for map */
+            --text-color: #f9fafb; /* Light text */
+            --box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--background-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+            flex-direction: column;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        h1 {
+            text-align: center;
+            color: var(--primary-color);
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+            margin-bottom: 10px;
+        }
+
+        #gameCanvas {
+            border: 4px solid var(--primary-color);
+            background-color: var(--canvas-bg);
+            box-shadow: var(--box-shadow);
+            border-radius: 8px;
+            width: 100%;
+            aspect-ratio: 1 / 1; /* Keep it square */
+            touch-action: none; /* Prevent default touch scrolling/panning */
+        }
+
+        .status-panel {
+            display: flex;
+            justify-content: space-between;
+            background-color: #374151;
+            padding: 10px 15px;
+            border-radius: 8px;
+            box-shadow: var(--box-shadow);
+            font-size: 1.1rem;
+        }
+
+        .status-item span {
+            font-weight: bold;
+            color: var(--primary-color);
+        }
+
+        .controls-panel {
+            background-color: #374151;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: var(--box-shadow);
+            text-align: center;
+        }
+
+        .message-box {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            border: 3px solid var(--secondary-color);
+            padding: 30px;
+            border-radius: 12px;
+            text-align: center;
+            z-index: 1000;
+            display: none;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.8);
+        }
+
+        .message-box h2 {
+            color: var(--secondary-color);
+            margin-top: 0;
+        }
+
+        .message-box p {
+            margin: 15px 0 25px 0;
+            font-size: 1.2rem;
+        }
+
+        .btn {
+            background-color: var(--primary-color);
+            color: var(--background-color);
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 700;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+
+        .btn:hover {
+            background-color: #d97706; /* Darker amber */
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .mobile-controls {
+            display: none;
+            justify-content: space-around;
+            padding: 10px 0;
+        }
+
+        .mobile-btn {
+            width: 60px;
+            height: 60px;
+            font-size: 1.5rem;
+            line-height: 60px;
+            padding: 0;
+        }
+
+        /* Responsive adjustments for mobile */
+        @media (max-width: 600px) {
+            .status-panel {
+                flex-direction: column;
+                gap: 5px;
+                font-size: 1rem;
+            }
+
+            .mobile-controls {
+                display: flex;
+            }
+
+            .controls-panel {
+                display: none; /* Hide desktop instructions */
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>絕地生存 2D 模擬</h1>
+
+        <div id="statusPanel" class="status-panel">
+            <div class="status-item">生命值: <span id="playerHealth">100</span></div>
+            <div class="status-item">剩餘敵人: <span id="enemiesLeft">0</span></div>
+            <div class="status-item">擊殺數: <span id="playerKills">0</span></div>
+            <div class="status-item">安全區: <span id="zoneStatus">準備縮小</span></div>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+
+        <div class="controls-panel">
+            <p><strong>控制方式:</strong></p>
+            <p>移動: <strong>WASD</strong> 或 <strong>方向鍵</strong></p>
+            <p>射擊: <strong>滑鼠左鍵點擊</strong> (朝向滑鼠位置)</p>
+            <p>目標: 成為最後的生存者！</p>
+        </div>
+        
+        <!-- Mobile Controls (Hidden on Desktop) -->
+        <div class="mobile-controls">
+            <button class="btn mobile-btn" onclick="movePlayer('up')">↑</button>
+            <button class="btn mobile-btn" onclick="movePlayer('left')">←</button>
+            <button class="btn mobile-btn" onclick="movePlayer('right')">→</button>
+            <button class="btn mobile-btn" onclick="movePlayer('down')">↓</button>
+        </div>
+    </div>
+
+    <!-- Game Over / Win Message Box -->
+    <div id="messageBox" class="message-box">
+        <h2 id="messageTitle">遊戲結束</h2>
+        <p id="messageText">你已被淘汰！</p>
+        <p>總擊殺數: <span id="finalKills">0</span></p>
+        <button class="btn" onclick="resetGame()">重新開始</button>
+    </div>
+
+    <script>
+        // 將所有遊戲邏輯封裝在一個 IIFE (Immediately Invoked Function Expression) 中，
+        // 以避免潛在的全局變數衝突，並確保只有必要的函數被暴露給 HTML。
+        (function() {
+            // --- Firebase/Auth Setup (Mandatory, though not used for game state in this single-file local simulation) ---
+            // Global variables provided by the environment
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+            const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+            let db, auth;
+            let userId = 'local-user'; // Placeholder for local game
+
+            // --------------------------------------------------------------------------
+
+            // --- Game Constants ---
+            const CANVAS_SIZE = 1000; // Internal game logic size (1000x1000 units)
+            const PLAYER_SIZE = 15;
+            const ENEMY_SIZE = 15;
+            const PLAYER_SPEED = 3;
+            const PROJECTILE_SPEED = 10;
+            const INITIAL_ENEMIES = 15;
+            const PROJECTILE_DAMAGE = 10;
+            const ZONE_TICK_DAMAGE = 1;
+            const ZONE_SHRINK_RATE = 0.005; // Radius reduction per update
+            const ZONE_SHRINK_DELAY = 10000; // 10 seconds delay before first shrink
+
+            // --- Game State Variables ---
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            let scaleFactor = 1; // Used to scale game units to canvas pixels
+
+            let player = {};
+            let enemies = [];
+            let projectiles = [];
+            let zone = {};
+            let keys = {};
+            let mousePos = { x: 0, y: 0 };
+            let lastShotTime = 0;
+            const shotCooldown = 250; // milliseconds
+            let gameLoopId = null;
+            let lastZoneTick = 0;
+            let zoneShrinkTimer = ZONE_SHRINK_DELAY;
+
+            // --- UI Elements ---
+            const playerHealthEl = document.getElementById('playerHealth');
+            const enemiesLeftEl = document.getElementById('enemiesLeft');
+            const playerKillsEl = document.getElementById('playerKills');
+            const zoneStatusEl = document.getElementById('zoneStatus');
+            const messageBox = document.getElementById('messageBox');
+            const messageTitle = document.getElementById('messageTitle');
+            const messageText = document.getElementById('messageText');
+            const finalKillsEl = document.getElementById('finalKills');
+
+            // --- Audio Setup (Tone.js) ---
+            let audioContextReady = false;
+            // Simple synth for shooting effect (short, sharp sound)
+            const shootSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.005, decay: 0.05, sustain: 0.0, release: 0.1 }
+            }).toDestination();
+
+            // Simple bass drum for hit effect
+            const hitKick = new Tone.MembraneSynth({
+                pitchDecay: 0.05,
+                octaves: 10,
+                oscillator: { type: 'sine' }
+            }).toDestination();
+
+            // Initialize Audio Context on first interaction
+            document.body.addEventListener('click', () => {
+                if (!audioContextReady) {
+                    Tone.start();
+                    audioContextReady = true;
+                }
+            }, { once: true });
+
+
+            // --- Utility Functions ---
+
+            /** Converts game coordinates to screen coordinates */
+            function toScreenX(x) { return x * scaleFactor; }
+            function toScreenY(y) { return y * scaleFactor; }
+
+            /** Converts screen coordinates to game coordinates */
+            function toGameX(x) { return x / scaleFactor; }
+            function toGameY(y) { return y / scaleFactor; }
+
+            function playShootSound() {
+                if (audioContextReady) {
+                    shootSynth.triggerAttackRelease("C4", "16n");
+                }
+            }
+
+            function playHitSound() {
+                if (audioContextReady) {
+                    hitKick.triggerAttackRelease("C2", "8n");
+                }
+            }
+
+            function getDistance(p1, p2) {
+                const dx = p1.x - p2.x;
+                const dy = p1.y - p2.y;
+                return Math.sqrt(dx * dx + dy * dy);
+            }
+
+            function generateRandomPosition() {
+                return {
+                    x: Math.random() * CANVAS_SIZE,
+                    y: Math.random() * CANVAS_SIZE
+                };
+            }
+
+            function getBoundary(entity, isPlayer = false) {
+                const size = isPlayer ? PLAYER_SIZE : ENEMY_SIZE;
+                return {
+                    left: Math.max(0, Math.min(CANVAS_SIZE - size, entity.x)),
+                    top: Math.max(0, Math.min(CANVAS_SIZE - size, entity.y)),
+                    right: Math.min(CANVAS_SIZE, entity.x + size),
+                    bottom: Math.min(CANVAS_SIZE, entity.y + size)
+                };
+            }
+
+            // --- Game Initialization ---
+
+            function initGame() {
+                // Player setup
+                player = {
+                    x: CANVAS_SIZE / 2,
+                    y: CANVAS_SIZE / 2,
+                    health: 100,
+                    color: 'white',
+                    speed: PLAYER_SPEED,
+                    kills: 0,
+                    alive: true
+                };
+
+                // Zone setup
+                zone = {
+                    x: CANVAS_SIZE / 2,
+                    y: CANVAS_SIZE / 2,
+                    radius: CANVAS_SIZE / 2,
+                    isShrinking: false
+                };
+
+                // Enemies setup
+                enemies = [];
+                for (let i = 0; i < INITIAL_ENEMIES; i++) {
+                    spawnEnemy();
+                }
+
+                // Other state
+                projectiles = [];
+                keys = {};
+                lastShotTime = 0;
+                lastZoneTick = 0;
+                zoneShrinkTimer = ZONE_SHRINK_DELAY;
+                gameLoopId = null;
+
+                // Hide message box
+                messageBox.style.display = 'none';
+
+                // Initial UI Update
+                updateUI();
+            }
+
+            function spawnEnemy() {
+                let pos = generateRandomPosition();
+                // Ensure enemy doesn't spawn too close to the player
+                while (getDistance(pos, player) < 200) {
+                    pos = generateRandomPosition();
+                }
+
+                enemies.push({
+                    x: pos.x,
+                    y: pos.y,
+                    health: 50,
+                    color: '#ef4444', // Red
+                    size: ENEMY_SIZE,
+                    speed: PLAYER_SPEED * 0.7,
+                    alive: true,
+                    target: { x: pos.x, y: pos.y }, // Current move target
+                    moveTimer: 0,
+                    fireCooldown: 1000 + Math.random() * 2000 // 1-3 seconds
+                });
+            }
+
+            // --- Drawing Functions ---
+
+            function drawPlayer() {
+                ctx.fillStyle = player.color;
+                ctx.beginPath();
+                ctx.arc(toScreenX(player.x), toScreenY(player.y), toScreenX(PLAYER_SIZE / 2), 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw Health Bar
+                const healthBarWidth = toScreenX(PLAYER_SIZE * 1.5);
+                const healthBarHeight = toScreenY(4);
+                const healthX = toScreenX(player.x) - healthBarWidth / 2;
+                const healthY = toScreenY(player.y - PLAYER_SIZE);
+                ctx.fillStyle = 'gray';
+                ctx.fillRect(healthX, healthY, healthBarWidth, healthBarHeight);
+                ctx.fillStyle = '#10b981'; // Green
+                ctx.fillRect(healthX, healthY, healthBarWidth * (player.health / 100), healthBarHeight);
+            }
+
+            function drawEnemies() {
+                enemies.forEach(enemy => {
+                    ctx.fillStyle = enemy.color;
+                    ctx.beginPath();
+                    ctx.arc(toScreenX(enemy.x), toScreenY(enemy.y), toScreenX(ENEMY_SIZE / 2), 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Draw Health Bar
+                    const healthBarWidth = toScreenX(ENEMY_SIZE * 1.5);
+                    const healthBarHeight = toScreenY(4);
+                    const healthX = toScreenX(enemy.x) - healthBarWidth / 2;
+                    const healthY = toScreenY(enemy.y - ENEMY_SIZE);
+                    ctx.fillStyle = 'gray';
+                    ctx.fillRect(healthX, healthY, healthBarWidth, healthBarHeight);
+                    ctx.fillStyle = '#10b981'; // Green
+                    ctx.fillRect(healthX, healthY, healthBarWidth * (enemy.health / 50), healthBarHeight);
+                });
+            }
+
+            function drawProjectiles() {
+                ctx.fillStyle = 'yellow';
+                projectiles.forEach(p => {
+                    ctx.beginPath();
+                    ctx.arc(toScreenX(p.x), toScreenY(p.y), toScreenX(2), 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            function drawZone() {
+                // Draw Zone Damage Area (Blue/Violet)
+                ctx.fillStyle = 'rgba(60, 60, 150, 0.5)';
+                ctx.beginPath();
+                ctx.arc(toScreenX(zone.x), toScreenY(zone.y), toScreenX(CANVAS_SIZE / 2), 0, Math.PI * 2);
+                ctx.arc(toScreenX(zone.x), toScreenY(zone.y), toScreenX(zone.radius), 0, Math.PI * 2, true);
+                ctx.fill();
+
+                // Draw Zone Edge (White outline)
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = toScreenX(2);
+                ctx.beginPath();
+                ctx.arc(toScreenX(zone.x), toScreenY(zone.y), toScreenX(zone.radius), 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            function drawGame() {
+                // Clear canvas
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Draw Map Texture (simple grid/dots for a map look)
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+                const step = toScreenX(50);
+                for (let x = 0; x < canvas.width; x += step) {
+                    ctx.fillRect(x, 0, 1, canvas.height);
+                }
+                for (let y = 0; y < canvas.height; y += step) {
+                    ctx.fillRect(0, y, canvas.width, 1);
+                }
+
+                // Draw Zone
+                drawZone();
+
+                // Draw Entities
+                drawProjectiles();
+                drawEnemies();
+
+                if (player.alive) {
+                    drawPlayer();
+                }
+            }
+
+            // --- Update Logic ---
+
+            function updatePlayer(deltaTime) {
+                if (!player.alive) return;
+
+                let dx = 0;
+                let dy = 0;
+
+                if (keys['w'] || keys['W'] || keys['ArrowUp']) dy -= 1;
+                if (keys['s'] || keys['S'] || keys['ArrowDown']) dy += 1;
+                if (keys['a'] || keys['A'] || keys['ArrowLeft']) dx -= 1;
+                if (keys['d'] || keys['D'] || keys['ArrowRight']) dx += 1;
+
+                if (dx !== 0 || dy !== 0) {
+                    // Normalize movement vector
+                    const magnitude = Math.sqrt(dx * dx + dy * dy);
+                    if (magnitude > 0) {
+                        player.x += (dx / magnitude) * player.speed;
+                        player.y += (dy / magnitude) * player.speed;
+                    }
+                }
+
+                // Keep player within bounds
+                player.x = Math.max(PLAYER_SIZE / 2, Math.min(CANVAS_SIZE - PLAYER_SIZE / 2, player.x));
+                player.y = Math.max(PLAYER_SIZE / 2, Math.min(CANVAS_SIZE - PLAYER_SIZE / 2, player.y));
+
+                // Check Zone damage
+                const distToZoneCenter = getDistance(player, zone);
+                if (distToZoneCenter > zone.radius - PLAYER_SIZE / 2) {
+                    if (Date.now() - lastZoneTick > 500) {
+                        player.health -= ZONE_TICK_DAMAGE;
+                        lastZoneTick = Date.now();
+                    }
+                }
+
+                if (player.health <= 0) {
+                    player.alive = false;
+                    gameOver(false);
+                }
+            }
+
+            function updateEnemies(deltaTime) {
+                enemies = enemies.filter(enemy => enemy.health > 0);
+
+                enemies.forEach(enemy => {
+                    // 1. Enemy Movement (Simple chase or wander)
+                    const distToPlayer = getDistance(enemy, player);
+                    enemy.moveTimer -= deltaTime;
+
+                    if (distToPlayer < 300) {
+                        // Chase mode
+                        enemy.target.x = player.x;
+                        enemy.target.y = player.y;
+                    } else if (enemy.moveTimer <= 0) {
+                        // Wander mode: pick a new random target every 2 seconds
+                        enemy.target = generateRandomPosition();
+                        enemy.moveTimer = 2000 + Math.random() * 1000;
+                    }
+
+                    // Move towards target
+                    const angle = Math.atan2(enemy.target.y - enemy.y, enemy.target.x - enemy.x);
+                    enemy.x += Math.cos(angle) * enemy.speed;
+                    enemy.y += Math.sin(angle) * enemy.speed;
+
+                    // Keep enemy within bounds
+                    enemy.x = Math.max(ENEMY_SIZE / 2, Math.min(CANVAS_SIZE - ENEMY_SIZE / 2, enemy.x));
+                    enemy.y = Math.max(ENEMY_SIZE / 2, Math.min(CANVAS_SIZE - ENEMY_SIZE / 2, enemy.y));
+
+                    // 2. Enemy Shooting (If player is close)
+                    if (player.alive && distToPlayer < 400 && enemy.fireCooldown <= 0) {
+                        const angleToPlayer = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+                        projectiles.push({
+                            x: enemy.x,
+                            y: enemy.y,
+                            dx: Math.cos(angleToPlayer) * PROJECTILE_SPEED * 0.5, // Slower enemy shots
+                            dy: Math.sin(angleToPlayer) * PROJECTILE_SPEED * 0.5,
+                            owner: 'enemy',
+                            damage: PROJECTILE_DAMAGE * 0.7, // Lower enemy damage
+                            color: 'red'
+                        });
+                        enemy.fireCooldown = 1000 + Math.random() * 2000;
+                    }
+                    enemy.fireCooldown -= deltaTime;
+
+                    // 3. Zone Damage Check
+                    const distToZoneCenter = getDistance(enemy, zone);
+                    if (distToZoneCenter > zone.radius - ENEMY_SIZE / 2) {
+                        enemy.health -= ZONE_TICK_DAMAGE * 0.5; // Less damage for bots
+                    }
+
+                    if (enemy.health <= 0) {
+                        // Bot dies
+                        enemy.alive = false;
+                    }
+                });
+            }
+
+            function updateProjectiles() {
+                projectiles = projectiles.filter(p => {
+                    p.x += p.dx;
+                    p.y += p.dy;
+
+                    // Check collisions with player
+                    if (p.owner === 'enemy' && player.alive && getDistance(p, player) < (PLAYER_SIZE / 2) + 2) {
+                        player.health -= p.damage;
+                        playHitSound();
+                        return false; // Remove projectile
+                    }
+
+                    // Check collisions with enemies
+                    if (p.owner === 'player') {
+                        for (let i = 0; i < enemies.length; i++) {
+                            const enemy = enemies[i];
+                            if (getDistance(p, enemy) < (ENEMY_SIZE / 2) + 2) {
+                                enemy.health -= p.damage;
+                                playHitSound();
+                                if (enemy.health <= 0) {
+                                    player.kills++;
+                                }
+                                return false; // Remove projectile
+                            }
+                        }
+                    }
+
+                    // Remove projectiles out of bounds
+                    return p.x >= 0 && p.x <= CANVAS_SIZE && p.y >= 0 && p.y <= CANVAS_SIZE;
+                });
+            }
+
+            function updateZone(deltaTime) {
+                if (!zone.isShrinking) {
+                    zoneShrinkTimer -= deltaTime;
+                    if (zoneShrinkTimer <= 0) {
+                        zone.isShrinking = true;
+                        zoneStatusEl.textContent = '縮小中！';
+                    } else {
+                        zoneStatusEl.textContent = `倒數: ${(zoneShrinkTimer / 1000).toFixed(0)}s`;
+                    }
+                } else {
+                    // Shrink the zone
+                    if (zone.radius > 100) { // Stop shrinking when it's small enough
+                        zone.radius -= ZONE_SHRINK_RATE * deltaTime;
+                    } else {
+                        zone.radius = 100;
+                    }
+                }
+            }
+
+            // --- Game Loop ---
+
+            let lastTime = 0;
+            function gameLoop(currentTime) {
+                if (!player.alive) {
+                    return;
+                }
+
+                const deltaTime = currentTime - lastTime;
+                lastTime = currentTime;
+
+                // 1. Update Game State
+                updatePlayer(deltaTime);
+                updateEnemies(deltaTime);
+                updateProjectiles();
+                updateZone(deltaTime);
+
+                // 2. Check Win Condition
+                if (player.alive && enemies.filter(e => e.alive).length === 0) {
+                    gameOver(true);
+                }
+
+                // 3. Draw
+                drawGame();
+
+                // 4. Update UI
+                updateUI();
+
+                // 5. Next Frame
+                gameLoopId = requestAnimationFrame(gameLoop);
+            }
+
+            function updateUI() {
+                playerHealthEl.textContent = Math.max(0, player.health).toFixed(0);
+                enemiesLeftEl.textContent = enemies.filter(e => e.alive).length;
+                playerKillsEl.textContent = player.kills;
+                // zoneStatus is updated in updateZone
+            }
+
+
+            // --- Game End Handling ---
+
+            function gameOver(isWin) {
+                cancelAnimationFrame(gameLoopId);
+                gameLoopId = null;
+                player.alive = false; // Just in case
+
+                if (isWin) {
+                    messageTitle.textContent = '恭喜！成功吃雞！';
+                    messageText.textContent = '你是最後的生存者！';
+                    messageBox.style.borderColor = '#10b981'; // Green border for win
+                } else {
+                    messageTitle.textContent = '遊戲結束';
+                    messageText.textContent = '你已被淘汰！';
+                    // 修正：使用 getComputedStyle 獲取 CSS 變數值，避免 JavaScript 語法錯誤
+                    const secondaryColor = getComputedStyle(document.documentElement).getPropertyValue('--secondary-color').trim();
+                    messageBox.style.borderColor = secondaryColor; 
+                }
+
+                finalKillsEl.textContent = player.kills;
+                messageBox.style.display = 'block';
+            }
+
+            // --- Input Handling ---
+
+            // Desktop (Keyboard and Mouse)
+            document.addEventListener('keydown', (e) => {
+                keys[e.key] = true;
+            });
+
+            document.addEventListener('keyup', (e) => {
+                keys[e.key] = false;
+            });
+
+            canvas.addEventListener('mousemove', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                // Convert mouse position to game coordinates
+                mousePos.x = toGameX(e.clientX - rect.left);
+                mousePos.y = toGameY(e.clientY - rect.top);
+            });
+
+            canvas.addEventListener('click', (e) => {
+                if (player.alive) {
+                    shoot(mousePos.x, mousePos.y, 'player');
+                }
+            });
+
+            function shoot(targetX, targetY, owner) {
+                if (owner === 'player') {
+                    const now = Date.now();
+                    if (now - lastShotTime < shotCooldown) {
+                        return; // Cooldown not met
+                    }
+                    lastShotTime = now;
+                }
+
+                const startX = player.x;
+                const startY = player.y;
+
+                const angle = Math.atan2(targetY - startY, targetX - startX);
+                const dx = Math.cos(angle) * PROJECTILE_SPEED;
+                const dy = Math.sin(angle) * PROJECTILE_SPEED;
+
+                projectiles.push({
+                    x: startX,
+                    y: startY,
+                    dx: dx,
+                    dy: dy,
+                    owner: owner,
+                    damage: PROJECTILE_DAMAGE,
+                    color: 'yellow'
+                });
+
+                playShootSound();
+            }
+
+            // --- Canvas Resizing and Initialization ---
+
+            function resizeCanvas() {
+                const container = document.querySelector('.container');
+                // Make the canvas a perfect square based on the container width
+                const size = container.clientWidth;
+                canvas.width = size;
+                canvas.height = size;
+
+                // Calculate the scaling factor (how many screen pixels per game unit)
+                scaleFactor = size / CANVAS_SIZE;
+            }
+
+            // Initial setup and event listeners
+            window.addEventListener('resize', resizeCanvas);
+
+            // 暴露給全局（HTML onclicks）的函數
+
+            // Mobile Controls (Touch) - 暴露給 HTML 按鈕
+            window.movePlayer = function(direction) {
+                if (!player.alive) return;
+                const step = PLAYER_SPEED * 10; // Bigger step for button clicks
+
+                if (direction === 'up') player.y -= step;
+                if (direction === 'down') player.y += step;
+                if (direction === 'left') player.x -= step;
+                if (direction === 'right') player.x += step;
+
+                // Re-apply bounds check
+                player.x = Math.max(PLAYER_SIZE / 2, Math.min(CANVAS_SIZE - PLAYER_SIZE / 2, player.x));
+                player.y = Math.max(PLAYER_SIZE / 2, Math.min(CANVAS_SIZE - PLAYER_SIZE / 2, player.y));
+            }
+
+            // Game Restart - 暴露給 HTML 按鈕
+            window.resetGame = function() {
+                initGame();
+                lastTime = performance.now();
+                gameLoop(lastTime);
+            }
+
+            // Mobile Shooting (Tap anywhere on canvas shoots)
+            canvas.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                if (player.alive) {
+                    // Determine direction based on touch location relative to player (simple tap to shoot)
+                    const rect = canvas.getBoundingClientRect();
+                    const touchX = toGameX(e.changedTouches[0].clientX - rect.left);
+                    const touchY = toGameY(e.changedTouches[0].clientY - rect.top);
+                    shoot(touchX, touchY, 'player');
+                }
+            });
+
+
+            window.onload = function() {
+                resizeCanvas();
+                window.resetGame(); // Start the game immediately on load
+            };
+
+        })(); // 結束 IIFE
+    </script>
+</body>
+</html>
